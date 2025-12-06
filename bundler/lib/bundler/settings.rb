@@ -34,6 +34,7 @@ module Bundler
       no_prune
       path.system
       plugins
+      prefer_installed_default_gems
       prefer_patch
       silence_deprecations
       silence_root_warning
@@ -87,6 +88,7 @@ module Bundler
       "BUNDLE_PLUGINS" => true,
       "BUNDLE_GLOBAL_GEM_CACHE" => false,
       "BUNDLE_UPDATE_REQUIRES_ALL_FLAG" => false,
+      "BUNDLE_PREFER_INSTALLED_DEFAULT_GEMS" => false,
     }.freeze
 
     def initialize(root = nil)

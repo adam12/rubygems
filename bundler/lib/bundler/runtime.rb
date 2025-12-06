@@ -18,7 +18,7 @@ module Bundler
       specs = @definition.specs_for(groups)
 
       SharedHelpers.set_bundle_environment
-      Bundler.rubygems.replace_entrypoints(specs)
+      installed_default_gems = Bundler.rubygems.replace_entrypoints(specs)
 
       # Activate the specs
       load_paths = specs.map do |spec|
@@ -27,6 +27,12 @@ module Bundler
         Bundler.rubygems.mark_loaded(spec)
         spec.load_paths.reject {|path| $LOAD_PATH.include?(path) }
       end.reverse.flatten
+
+      # Add load paths for installed default gems that replaced built-in default gems
+      installed_default_gems.each do |spec|
+        Bundler.rubygems.mark_loaded(spec)
+        load_paths.concat(spec.load_paths.reject {|path| $LOAD_PATH.include?(path) })
+      end
 
       Gem.add_to_load_path(*load_paths)
 
@@ -174,7 +180,7 @@ module Bundler
       spec_cache_paths     = []
       spec_gemspec_paths   = []
       spec_extension_paths = []
-      Bundler.rubygems.add_default_gems_to(specs).values.each do |spec|
+      Bundler.rubygems.add_default_gems_to(specs).first.values.each do |spec|
         spec_gem_paths << spec.full_gem_path
         # need to check here in case gems are nested like for the rails git repo
         md = %r{(.+bundler/gems/.+-[a-f0-9]{7,12})}.match(spec.full_gem_path)

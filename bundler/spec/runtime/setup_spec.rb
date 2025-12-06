@@ -1676,4 +1676,196 @@ end
       expect(err).to include("Your lockfile is missing the current platform, but can't be updated because file system is read-only")
     end
   end
+
+  describe "prefer_installed_default_gems setting" do
+    let(:default_json_version) do
+      Gem::Specification.select(&:default_gem?).find {|s| s.name == "json" }&.version&.to_s
+    end
+
+    before do
+      skip "json is not a default gem" unless default_json_version
+    end
+
+    it "uses the default gem version when disabled (default behavior)" do
+      build_repo4 do
+        build_gem "json", "999.999.999" do |s|
+          s.write "lib/json.rb", <<~RUBY
+            module JSON
+              VERSION = "999.999.999"
+            end
+          RUBY
+
+          s.write "lib/json/version.rb", <<~RUBY
+            module JSON
+              VERSION = "999.999.999"
+            end
+          RUBY
+        end
+      end
+
+      system_gems "json-999.999.999", gem_repo: gem_repo4
+
+      install_gemfile "source 'https://gem.repo1'"
+
+      ruby <<-RUBY
+        require "bundler/setup"
+        require "json"
+        puts JSON::VERSION
+      RUBY
+
+      expect(err).to be_empty
+      expect(out).to eq(default_json_version)
+    end
+
+    it "uses newer installed version of default gems when enabled" do
+      build_repo4 do
+        build_gem "json", "999.999.999" do |s|
+          s.write "lib/json.rb", <<~RUBY
+            module JSON
+              VERSION = "999.999.999"
+            end
+          RUBY
+
+          s.write "lib/json/version.rb", <<~RUBY
+            module JSON
+              VERSION = "999.999.999"
+            end
+          RUBY
+        end
+      end
+
+      system_gems "json-999.999.999", gem_repo: gem_repo4
+
+      install_gemfile "source 'https://gem.repo1'"
+
+      bundle "config set prefer_installed_default_gems true"
+
+      ruby <<-RUBY
+        require "bundler/setup"
+        require "json"
+        puts JSON::VERSION
+      RUBY
+
+      expect(err).to be_empty
+      expect(out).to eq("999.999.999")
+    end
+
+    it "does not use an older installed version even when enabled" do
+      build_repo4 do
+        build_gem "json", "0.0.1" do |s|
+          s.write "lib/json.rb", <<~RUBY
+            module JSON
+              VERSION = "0.0.1"
+            end
+          RUBY
+
+          s.write "lib/json/version.rb", <<~RUBY
+            module JSON
+              VERSION = "0.0.1"
+            end
+          RUBY
+        end
+      end
+
+      system_gems "json-0.0.1", gem_repo: gem_repo4
+
+      install_gemfile "source 'https://gem.repo1'"
+
+      bundle "config set prefer_installed_default_gems true"
+
+      ruby <<-RUBY
+        require "bundler/setup"
+        require "json"
+        puts JSON::VERSION
+      RUBY
+
+      expect(err).to be_empty
+      # Should use the default version, not the older installed one
+      expect(out).to eq(default_json_version)
+    end
+
+    it "respects the Gemfile version over installed version" do
+      build_repo4 do
+        build_gem "json", "1.0.0" do |s|
+          s.write "lib/json.rb", <<~RUBY
+            module JSON
+              VERSION = "1.0.0"
+            end
+          RUBY
+
+          s.write "lib/json/version.rb", <<~RUBY
+            module JSON
+              VERSION = "1.0.0"
+            end
+          RUBY
+        end
+
+        build_gem "json", "999.999.999" do |s|
+          s.write "lib/json.rb", <<~RUBY
+            module JSON
+              VERSION = "999.999.999"
+            end
+          RUBY
+
+          s.write "lib/json/version.rb", <<~RUBY
+            module JSON
+              VERSION = "999.999.999"
+            end
+          RUBY
+        end
+      end
+
+      system_gems "json-999.999.999", gem_repo: gem_repo4
+
+      install_gemfile <<-G
+        source "https://gem.repo4"
+        gem "json", "1.0.0"
+      G
+
+      bundle "config set prefer_installed_default_gems true"
+
+      ruby <<-RUBY
+        require "bundler/setup"
+        require "json"
+        puts JSON::VERSION
+      RUBY
+
+      expect(err).to be_empty
+      # Should use the Gemfile version, not the installed one
+      expect(out).to eq("1.0.0")
+    end
+
+    it "adds the installed gem's load paths correctly when enabled" do
+      build_repo4 do
+        build_gem "json", "999.999.999" do |s|
+          s.write "lib/json.rb", <<~RUBY
+            module JSON
+              VERSION = "999.999.999"
+            end
+          RUBY
+
+          s.write "lib/json/version.rb", <<~RUBY
+            module JSON
+              VERSION = "999.999.999"
+            end
+          RUBY
+        end
+      end
+
+      system_gems "json-999.999.999", gem_repo: gem_repo4
+
+      install_gemfile "source 'https://gem.repo1'"
+
+      bundle "config set prefer_installed_default_gems true"
+
+      ruby <<-RUBY
+        require "bundler/setup"
+        json_paths = $LOAD_PATH.select { |p| p.include?("json") }
+        puts json_paths.any? { |p| p.include?("999.999.999") }
+      RUBY
+
+      expect(err).to be_empty
+      expect(out).to eq("true")
+    end
+  end
 end

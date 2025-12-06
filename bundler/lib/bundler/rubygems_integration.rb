@@ -258,8 +258,10 @@ module Bundler
 
     # Replace or hook into RubyGems to provide a bundlerized view
     # of the world.
+    # Returns an array of installed default gem specs whose load paths need
+    # to be added to $LOAD_PATH.
     def replace_entrypoints(specs)
-      specs_by_name = add_default_gems_to(specs)
+      specs_by_name, installed_default_gems = add_default_gems_to(specs)
 
       reverse_rubygems_kernel_mixin
       begin
@@ -274,24 +276,59 @@ module Bundler
       replace_bin_path(specs_by_name)
 
       Gem.clear_paths
+
+      installed_default_gems
     end
 
     # Add default gems not already present in specs, and return them as a hash.
+    # When prefer_installed_default_gems is enabled, prefer newer installed versions
+    # over the default gem versions that ship with Ruby.
+    # Returns [specs_by_name, installed_default_gems] where installed_default_gems
+    # is an array of specs for installed gems that replaced default gems.
     def add_default_gems_to(specs)
       specs_by_name = specs.reduce({}) do |h, s|
         h[s.name] = s
         h
       end
 
+      prefer_installed = Bundler.settings[:prefer_installed_default_gems]
+      installed_default_gems = []
+
       Bundler.rubygems.default_stubs.each do |stub|
         default_spec = stub.to_spec
         default_spec_name = default_spec.name
         next if specs_by_name.key?(default_spec_name)
 
-        specs_by_name[default_spec_name] = default_spec
+        if prefer_installed
+          installed_spec = find_newer_installed_version(default_spec_name, default_spec.version)
+          if installed_spec
+            specs_by_name[default_spec_name] = installed_spec
+            installed_default_gems << installed_spec
+          else
+            specs_by_name[default_spec_name] = default_spec
+          end
+        else
+          specs_by_name[default_spec_name] = default_spec
+        end
       end
 
-      specs_by_name
+      [specs_by_name, installed_default_gems]
+    end
+
+    # Find a newer installed (non-default) version of a gem.
+    # Returns nil if no installed version >= default_version exists.
+    def find_newer_installed_version(gem_name, default_version)
+      # stubs_for returns specs sorted by version (desc) and priority
+      # (installed gems before default gems for same version)
+      all_stubs = Gem::Specification.stubs_for(gem_name)
+
+      best_stub = all_stubs.find do |stub|
+        !stub.default_gem? && stub.version >= default_version
+      end
+
+      return nil unless best_stub
+
+      StubSpecification.from_stub(best_stub)
     end
 
     def undo_replacements
